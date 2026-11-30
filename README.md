@@ -21,7 +21,7 @@ A plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 ## Install
 
-Requires a DeepSeek Harness build that ships the plugin manager (`dsh` desktop 0.2.x or newer).
+Requires DeepSeek Harness `0.2.2-rc.5` or newer (`engines.dsh` in `package.json`). The 1.2.x line was built and verified against that release; anything older is refused at install time rather than loaded half-working.
 
 **From npm (recommended)** — no build step, no folder to keep around, and updates come from the version number:
 
@@ -81,6 +81,17 @@ Two halves, no native code:
 
 The image never leaves the machine except as part of a message you send.
 
+## Changelog
+
+### 1.2.1
+
+- `engines.dsh` is now `>=0.2.2-rc.5` instead of `>=0.2.0`, the release this line is built and verified against. DSH refuses a bundle whose range the running build does not satisfy, so old builds are turned away at install time instead of loading a plugin whose composer hooks they may not have; on a newer build that is refused, pin it back with the DSH version exemption.
+- No code change.
+
+### 1.2.0
+
+- First npm release; every file re-published byte-for-byte, `package.json` fixed to drop the npm scope and the private flag.
+
 ## Development
 
 - `client.js` is a `window.__ModuleLoader__` module; `index.js` is a plain ESM Cordis plugin. No build step, no dependencies.
@@ -107,6 +118,11 @@ The image never leaves the machine except as part of a message you send.
 4. 立刻生效 —— 鼠标悬停在输入框左边的「截图」按钮上，提示里显示的就是当前绑定。
 
 默认是 `Ctrl+Shift+S`（macOS `⌘⇧S`），新组合会和其他命令做冲突检查。桌面版和网页版各存一份：桌面版首次修改后写入应用数据目录的 `keybindings.json`，网页版存浏览器里的 `dsh.keybindings.v1`。
+
+### 装不起来
+
+- **插件市场标「不兼容」**：当前 DSH 比 `engines.dsh`（`>=0.2.2-rc.5`）旧，升级 DSH 再装。
+- **DSH 已经更新、插件反而被拒**：先卸载再重装一次插件；仍然被拒，就用 DSH 插件管理器里的版本豁免（`setVersionExemption`）放行 `dsh-3-features-screenshot@1.2.1`。
 
 安装：`dsh plugin --profile web add dsh-3-features-screenshot`（profile 不是 `web` 就换成你自己的），然后完整退出并重开一次应用。也可以克隆本仓库后，在 DeepSeek Harness 里打开 **插件 → 添加插件**，选择克隆下来的目录。
 
