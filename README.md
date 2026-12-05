@@ -83,6 +83,18 @@ The image never leaves the machine except as part of a message you send.
 
 ## Changelog
 
+The full history, with a Chinese entry per release, lives in
+[CHANGELOG.md](CHANGELOG.md). Recent releases:
+
+### 1.2.3
+
+- The Translate action writes one short line instead of a paragraph: `翻译这张图里的文字（原文 | 译文，两列并排）。` The bracket is deliberate — the layout can only be asked for through the prompt, so dropping it turns the answer back into two stacked blocks.
+- The English dictionary carries the same shape: `Translate the text in this screenshot (original | translation, two columns side by side).`
+
+### 1.2.2
+
+- Translate now asks for a two-column markdown table (original | translation), one row per original line, instead of stacking the original above the translation.
+
 ### 1.2.1
 
 - `engines.dsh` is now `>=0.2.2-rc.5` instead of `>=0.2.0`, the release this line is built and verified against. DSH refuses a bundle whose range the running build does not satisfy, so old builds are turned away at install time instead of loading a plugin whose composer hooks they may not have; on a newer build that is refused, pin it back with the DSH version exemption.
