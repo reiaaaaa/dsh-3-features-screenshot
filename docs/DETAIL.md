@@ -29,7 +29,7 @@ in a small card floating just above the composer with three shortcuts for the mo
 | Action | What it writes into the composer |
 | --- | --- |
 | **Read text** | Asks for the text in the screenshot, in reading order, original line breaks, no translation |
-| **Translate** | Asks for the original text followed by a translation |
+| **Translate** | Asks for a two-column table with the original and its translation side by side, one row per original line |
 | **Describe** | Asks for a description of what the screenshot shows |
 
 Each action only fills the prompt — it never sends. Type the rest of your question
