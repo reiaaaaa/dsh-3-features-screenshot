@@ -30,7 +30,10 @@ window.__ModuleLoader__.load({
     const DISMISS_MS = 20000
     /** How long a toast stays. */
     const NOTICE_MS = 6000
-
+    /** How long the cancellation confirmation stays. */
+    const CANCEL_NOTICE_MS = 1500
+    /** How long the copy confirmation stays. */
+    const COPY_NOTICE_MS = 1500
     /** Local preferences for the screenshot UI. */
     const SETTINGS_KEY = 'dshShot.settings.v1'
     const DEFAULT_SETTINGS = { autoHide: true, confirm: true }
@@ -38,6 +41,8 @@ window.__ModuleLoader__.load({
     const EVENTS_ENDPOINT = 'api/dsh-shot.events'
     /** Host channel that receives the effective shortcut binding. */
     const HOTKEY_ENDPOINT = 'api/dsh-shot.hotkey'
+    /** Host fallback for placing a PNG on the system clipboard. */
+    const COPY_ENDPOINT = 'api/dsh-shot.copy'
 
     const DICTIONARIES = {
       en: {
@@ -50,7 +55,9 @@ window.__ModuleLoader__.load({
         'action.text': 'Read text',
         'action.translate': 'Translate',
         'action.describe': 'Describe',
+        'action.copy': 'Copy image',
         'action.close': 'Dismiss',
+        'state.copied': 'Image copied to clipboard',
         'settings.open': 'Screenshot options',
         'settings.title': 'Screenshot options',
         'settings.autoHide': 'Hide DSH while capturing',
@@ -58,16 +65,17 @@ window.__ModuleLoader__.load({
         'settings.globalHotkeyActive': 'Global shortcut active — works while DSH is minimized',
         'settings.globalHotkeyFailed': 'Global shortcut unavailable: {message}',
         'preview.title': 'Screenshot ready to insert',
+        'preview.titleCopy': 'Screenshot ready — copy it to use elsewhere',
         'preview.confirm': 'Insert into composer',
         'preview.retake': 'Retake',
         'preview.cancel': 'Discard',
         'prompt.text': 'Read the text in this screenshot and return it in reading order. Keep the original line breaks; do not translate.',
         'prompt.translate': 'Translate the text in this screenshot (original | translation, two columns side by side).',
         'prompt.describe': 'Describe what this screenshot shows.',
-        'error.noComposer': 'Open a conversation first, then take the screenshot',
         'error.capture': 'The screenshot could not be taken: {message}',
         'error.paste': 'The screenshot could not be added yet — finish the current reply, then take it again',
         'error.prompt': 'The prompt could not be written into the composer',
+        'error.copy': 'Could not copy the image: {message}',
       },
       zh: {
         'button.label': '截图',
@@ -79,7 +87,9 @@ window.__ModuleLoader__.load({
         'action.text': '识别文字',
         'action.translate': '翻译',
         'action.describe': '描述内容',
+        'action.copy': '复制图片',
         'action.close': '关闭',
+        'state.copied': '图片已复制到剪贴板',
         'settings.open': '截图选项',
         'settings.title': '截图选项',
         'settings.autoHide': '截图时自动隐藏 DSH',
@@ -87,16 +97,17 @@ window.__ModuleLoader__.load({
         'settings.globalHotkeyActive': '全局快捷键已生效，DSH 最小化时也能截图',
         'settings.globalHotkeyFailed': '全局快捷键不可用：{message}',
         'preview.title': '截图完成，确认后插入',
+        'preview.titleCopy': '截图完成，可复制到其他软件',
         'preview.confirm': '插入输入框',
         'preview.retake': '重新截图',
         'preview.cancel': '取消',
         'prompt.text': '识别这张截图里的文字，按阅读顺序原样返回，保留原有换行，不要翻译。',
         'prompt.translate': '翻译这张图里的文字（原文 | 译文，两列并排）。',
         'prompt.describe': '描述这张截图的内容。',
-        'error.noComposer': '请先打开一个对话，再截图',
         'error.capture': '截图失败：{message}',
         'error.paste': '截图没能插进输入框：等这条回复结束后再截一次',
         'error.prompt': '提示词没能写进输入框',
+        'error.copy': '复制图片失败：{message}',
       },
     }
 
@@ -118,7 +129,7 @@ window.__ModuleLoader__.load({
 .dsh-shot__chip:hover{background:var(--dsw-alias-bg-layer-1)}
 .dsh-shot__close{flex:none;width:24px;height:24px;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;cursor:pointer}
 .dsh-shot__close:hover{background:var(--dsw-alias-bg-layer-2)}
-.dsh-shot__toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));padding:9px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.5;pointer-events:auto;box-shadow:0 12px 30px rgba(0,0,0,.28)}
+.dsh-shot__toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));padding:9px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.5;pointer-events:none;box-shadow:0 12px 30px rgba(0,0,0,.28)}
 .dsh-shot__cluster{display:inline-flex;align-items:center;gap:4px}
 .dsh-shot__gear{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);cursor:pointer}
 .dsh-shot__gear:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
@@ -344,6 +355,7 @@ window.__ModuleLoader__.load({
         let preferred = null
         let target = null
         let pendingFile = null
+        let copying = false
         let thumbUrl = null
         let noticeTimer = null
         let dismissTimer = null
@@ -360,13 +372,13 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const notice = (message) => {
+        const notice = (message, duration = NOTICE_MS) => {
           if (noticeTimer !== null) clearTimeout(noticeTimer)
           store.set({ notice: message })
           noticeTimer = setTimeout(() => {
             noticeTimer = null
             store.set({ notice: null })
-          }, NOTICE_MS)
+          }, duration)
         }
 
         const dismiss = () => {
@@ -460,7 +472,6 @@ window.__ModuleLoader__.load({
               notice(message)
               return
             }
-            pendingFile = null
             store.set({ phase: 'attached', thumb: thumbUrl === null ? null : { url: thumbUrl }, notice: null })
             if (dismissTimer !== null) clearTimeout(dismissTimer)
             dismissTimer = setTimeout(() => { dismissTimer = null; dismiss() }, DISMISS_MS)
@@ -487,27 +498,26 @@ window.__ModuleLoader__.load({
             if (blob.size === 0) throw new Error('empty image')
             pendingFile = new File([blob], `screenshot-${fileStamp()}.png`, { type: 'image/png' })
             thumbUrl = URL.createObjectURL(blob)
-            if (settings.get().confirm) {
+            if (settings.get().confirm || consumer === null) {
               store.set({ phase: 'preview', thumb: { url: thumbUrl }, notice: null })
               return
             }
             await commit(consumer)
           } catch (error) {
             const detail = messageOf(error)
+            const cancelled = /cancel/i.test(detail)
             dismiss()
-            notice(/cancel/i.test(detail) ? t('state.cancelled') : t('error.capture', { message: detail }))
+            notice(
+              cancelled ? t('state.cancelled') : t('error.capture', { message: detail }),
+              cancelled ? CANCEL_NOTICE_MS : NOTICE_MS,
+            )
           }
         }
 
         const start = (element) => {
           const state = store.get()
           if (state.phase === 'snip' || state.phase === 'preview' || state.phase === 'committing') return
-          const consumer = pick(element)
-          if (consumer === null) {
-            notice(t('error.noComposer'))
-            return
-          }
-          void capture(consumer)
+          void capture(pick(element))
         }
 
         const confirmPreview = () => {
@@ -520,12 +530,50 @@ window.__ModuleLoader__.load({
           if (store.get().phase !== 'preview') return
           const message = t('state.cancelled')
           dismiss()
-          notice(message)
+          notice(message, CANCEL_NOTICE_MS)
         }
 
         const retake = () => {
-          if (store.get().phase !== 'preview' || target === null) return
+          if (store.get().phase !== 'preview') return
           void capture(target)
+        }
+
+        /** Put the captured PNG on the system clipboard for other applications. */
+        const copyImage = async () => {
+          if (copying) return
+          const file = pendingFile
+          if (file === null) return
+          copying = true
+          try {
+            let copied = false
+            try {
+              if (typeof navigator !== 'undefined'
+                && navigator.clipboard !== undefined
+                && typeof navigator.clipboard.write === 'function'
+                && typeof ClipboardItem !== 'undefined') {
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': file })])
+                copied = true
+              }
+            } catch (error) {
+              copied = false
+            }
+            if (!copied) {
+              const response = await fetch(COPY_ENDPOINT, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'content-type': 'image/png' },
+                body: file,
+              })
+              if (!response.ok) throw new Error(await failureText(response))
+            }
+            const wasPreview = store.get().phase === 'preview'
+            if (wasPreview) dismiss()
+            notice(t('state.copied'), COPY_NOTICE_MS)
+          } catch (error) {
+            notice(t('error.copy', { message: messageOf(error) }), CANCEL_NOTICE_MS)
+          } finally {
+            copying = false
+          }
         }
 
         /** Ask the model for something about the image that is already attached. */
@@ -625,11 +673,10 @@ window.__ModuleLoader__.load({
             },
             regions: ['page', 'editable', 'terminal'],
             modals: [],
-            resolve: (context) => {
-              const consumer = pick(context === null || context === undefined ? null : context.target)
-              if (consumer === null) return { status: 'blocked', reason: t('error.noComposer') }
-              return { status: 'handled', run: () => { start(context === null ? null : context.target) } }
-            },
+            resolve: (context) => ({
+              status: 'handled',
+              run: () => { start(context === null || context === undefined ? null : context.target) },
+            }),
           }
           scope.effect(() => {
             try {
@@ -855,9 +902,12 @@ window.__ModuleLoader__.load({
             },
               h('img', { className: 'dsh-shot__preview-img', src: state.thumb.url, alt: '' }),
               h('div', { className: 'dsh-shot__preview-body' },
-                h('span', { className: 'dsh-shot__card-title' }, t('preview.title')),
+                h('span', { className: 'dsh-shot__card-title' }, t(target === null ? 'preview.titleCopy' : 'preview.title')),
                 h('div', { className: 'dsh-shot__card-actions' },
-                  h('button', { type: 'button', className: 'dsh-shot__chip', onClick: confirmPreview }, t('preview.confirm')),
+                  target === null
+                    ? null
+                    : h('button', { type: 'button', className: 'dsh-shot__chip', onClick: confirmPreview }, t('preview.confirm')),
+                  h('button', { type: 'button', className: 'dsh-shot__chip', onClick: () => { void copyImage() } }, t('action.copy')),
                   h('button', { type: 'button', className: 'dsh-shot__chip', onClick: retake }, t('preview.retake')),
                   h('button', { type: 'button', className: 'dsh-shot__chip', onClick: cancelPreview }, t('preview.cancel'))))))
           }
@@ -872,6 +922,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dsh-shot__card-body' },
                 h('span', { className: 'dsh-shot__card-title' }, t('state.attached')),
                 h('div', { className: 'dsh-shot__card-actions' },
+                  h('button', { type: 'button', className: 'dsh-shot__chip', onClick: () => { void copyImage() } }, t('action.copy')),
                   h('button', { type: 'button', className: 'dsh-shot__chip', onClick: () => { insertPrompt('text') } }, t('action.text')),
                   h('button', { type: 'button', className: 'dsh-shot__chip', onClick: () => { insertPrompt('translate') } }, t('action.translate')),
                   h('button', { type: 'button', className: 'dsh-shot__chip', onClick: () => { insertPrompt('describe') } }, t('action.describe')))),

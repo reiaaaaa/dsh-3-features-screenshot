@@ -14,12 +14,14 @@
  * while the desktop window is minimized.
  */
 import { execFile } from 'node:child_process'
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodeWindowsScript, windowsScript } from './windows-script.js'
 import { encodeWindowScript, prepareWindowScript, restoreWindowScript } from './window-control.js'
 import { createWindowsHotkey } from './windows-hotkey.js'
+import { createWindowsSnipper } from './windows-snipper-worker.js'
+import { clipboardScript } from './clipboard.js'
 
 /** Exactly one snip route, absolute below /api; only the owner Peer may call it. */
 const ROUTE_PATH = '/api/dsh-shot.snip'
@@ -27,6 +29,8 @@ const ROUTE_PATH = '/api/dsh-shot.snip'
 const EVENTS_PATH = '/api/dsh-shot.events'
 /** Receives the effective shortcut binding so the global hotkey can follow it. */
 const HOTKEY_PATH = '/api/dsh-shot.hotkey'
+/** Places a captured PNG on the Windows clipboard for other applications. */
+const COPY_PATH = '/api/dsh-shot.copy'
 /** How long the user may take in the selection UI. */
 const SNIP_TIMEOUT_MS = 120_000
 /** How long one events long-poll may wait before the page asks again. */
@@ -85,8 +89,14 @@ export function apply(ctx) {
     },
   })
 
+  const snipper = process.platform === 'win32'
+    ? createWindowsSnipper({ ownerPid: process.pid, parentPid: process.ppid })
+    : null
+  if (snipper !== null) void snipper.prime()
+
   ctx.effect(() => () => {
     hotkey.dispose()
+    snipper?.dispose()
     for (const notify of [...waiters]) notify()
     waiters.clear()
   }, 'dsh-shot: hotkey and event waiters')
@@ -98,7 +108,7 @@ export function apply(ctx) {
     fetch: async (request) => {
       const hide = new URL(request.url).searchParams.get('hide') === '1'
       try {
-        const png = await snip({ hide })
+        const png = await snip({ hide, snipper })
         return new Response(png, {
           status: 200,
           headers: {
@@ -142,6 +152,25 @@ export function apply(ctx) {
       return jsonResponse({ ok: true, hotkey: status })
     },
   }), 'dsh-shot: hotkey route')
+
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: COPY_PATH,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        if (process.platform !== 'win32') {
+          return jsonResponse({ error: 'clipboard copy is only available on Windows' }, 501)
+        }
+        const bytes = Buffer.from(await request.arrayBuffer())
+        if (bytes.length === 0) return jsonResponse({ error: 'empty image' }, 400)
+        await copyToClipboard(bytes)
+        return jsonResponse({ ok: true })
+      } catch (error) {
+        return jsonResponse({ error: messageOf(error) }, 500)
+      }
+    },
+  }), 'dsh-shot: copy route')
 }
 
 /**
@@ -149,20 +178,51 @@ export function apply(ctx) {
  * @param options - capture options.
  * @returns PNG bytes.
  */
-async function snip({ hide = false } = {}) {
+async function snip({ hide = false, snipper = null } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-shot-'))
   const destination = join(directory, 'shot.png')
   let window = null
+  let capturedByWorker = false
   try {
-    // Hide the app before the selection layer opens, then restore it after the
-    // picture has been taken so the confirmation card is visible again.
-    window = await prepareWindow(hide)
-    await snipTo(destination)
+    if (process.platform === 'win32' && snipper !== null) {
+      try {
+        await snipper.snip(destination, { hide })
+        capturedByWorker = true
+      } catch (error) {
+        if (error === null || typeof error !== 'object' || error.code !== 'WORKER_UNAVAILABLE') throw error
+        console.warn('[dsh-shot] warm snipper unavailable, falling back:', messageOf(error))
+      }
+    }
+    if (!capturedByWorker) {
+      // Legacy path: hide the app before the selection layer opens, then restore
+      // it after the picture has been taken so the confirmation card is visible.
+      window = await prepareWindow(hide)
+      await snipTo(destination)
+    }
     const bytes = await readFile(destination).catch(() => undefined)
     if (bytes === undefined || bytes.length === 0) throw new Error('the screen snip was cancelled')
     return bytes
   } finally {
     if (window !== null) await restoreWindow(window)
+    await rm(directory, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/**
+ * Put one PNG on the Windows clipboard. Runs only when the browser Clipboard
+ * API was unavailable, so this fallback may pay PowerShell startup cost.
+ * @param bytes - PNG bytes to copy.
+ */
+async function copyToClipboard(bytes) {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-shot-copy-'))
+  const image = join(directory, 'shot.png')
+  try {
+    await writeFile(image, bytes)
+    await run('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA',
+      '-EncodedCommand', encodeWindowsScript(clipboardScript(image)),
+    ])
+  } finally {
     await rm(directory, { recursive: true, force: true }).catch(() => {})
   }
 }

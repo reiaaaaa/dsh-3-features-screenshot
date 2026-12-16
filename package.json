@@ -41,6 +41,8 @@
     "windows-script.js",
     "window-control.js",
     "windows-hotkey.js",
+    "windows-snipper-worker.js",
+    "clipboard.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",

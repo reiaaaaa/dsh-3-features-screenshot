@@ -14,6 +14,12 @@ shoots the whole display behind your back.
 
 - Click **截图** in the composer tool row, or press **Ctrl+Shift+S**
   (**⌘⇧S** on macOS).
+- If no conversation is mounted (for example on a settings or plugins page), the
+  shortcut still opens the selection layer without changing the current page.
+  The preview then offers **Copy image**; insertion into the composer is only
+  offered when a conversation is available.
+- On Windows the selection helper starts when the plugin loads and is reused for
+  later captures, so a capture does not pay PowerShell startup cost each time.
 - The selection layer covers every monitor at once, so the rectangle can reach any
   window on any display, not just this one.
 - The screen dims slightly and the area you drag stays fully visible, because the
@@ -26,10 +32,13 @@ shoots the whole display behind your back.
 
 - The **gear** beside the screenshot button opens **Screenshot options**.
 - **Hide DSH while capturing** (on by default): on Windows the DSH main window is
-  minimized before the selection layer opens and restored after the selection,
+  hidden before the selection layer opens and restored after the selection,
   so it does not cover what you want to capture. Turn it off to capture DSH itself.
 - **Confirm before inserting** (on by default): the preview card appears first and
   the image reaches the composer only after **Insert into composer** is clicked.
+- **Copy image** places the captured PNG on the system clipboard and closes the
+  preview, so it can be pasted into another application. The same button on the
+  attached card keeps the attachment in the composer.
 - On Windows the effective screenshot shortcut is also registered with the system,
   so it still works while DSH is minimized or hidden to the tray. The shortcut
   follows **Settings → Shortcuts**. Two-key chords remain page-only, and the
@@ -81,13 +90,14 @@ third-party screenshot service.
 
 | Platform | Mechanism |
 | --- | --- |
-| Windows | one PowerShell process draws a borderless topmost window over the whole virtual screen; the veil is cut open under the drag rectangle, and the rectangle is copied straight out of the desktop into a PNG. The Host can minimize and restore the DSH main window around this operation. |
+| Windows | one pre-warmed PowerShell process draws a borderless topmost window over the whole virtual screen; the veil is cut open under the drag rectangle, and the rectangle is copied straight out of the desktop into a PNG. The Host can hide and restore the DSH main window around this operation. |
 | macOS | `screencapture -i -x -t png` (interactive selection) |
 | Linux | `maim -s`, `scrot -s`, `gnome-screenshot -a`, `spectacle -r`, or `import`, whichever is installed first |
 
 Notes:
 
-- On Windows nothing touches your clipboard, and the overlay spans every monitor.
+- On Windows nothing touches your clipboard unless you press **Copy image**, and
+  the overlay spans every monitor.
 - On macOS the system asks for the Screen Recording permission the first time;
   grant it to DeepSeek Harness and capture keeps working from then on.
 - The Linux helpers may dim the screen themselves while you drag; that dimming is
